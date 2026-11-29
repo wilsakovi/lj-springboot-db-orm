@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Leadership Journal schema changes, applied by Liquibase (the application's migrate-only mode: lj.db.migrate argument).
+  Each database records what it received in DATABASECHANGELOG. Rules:
+    - A schema change = a new changeSet at the end of changes/db.changelog-changes.xml, plus the ORM entity edit.
+    - Never edit a changeset that has run: Liquibase refuses to continue (checksum). Fix forward with a new one.
+      views.sql is the exception: it runs again whenever it changes (runOnChange).
+    - sqlchanges.sql (src/test/resources) is the history up to 11/28/26; nothing new goes there.
+-->
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+  <!-- An existing database must already have the Mid November 2026 release (sqlchanges.sql up to 11/15/26) before it is
+       marked as being at the baseline; otherwise stop, rather than skip changes it never got. -->
+  <changeSet id="0000-baseline-check" author="akovi.wilson">
+    <preConditions onFail="HALT"
+        onFailMessage="This database is older than the Liquibase baseline (Mid November 2026 release). Apply the remaining entries of sqlchanges.sql up to &quot;11/15/26 (capacity increase options)&quot; by hand, then run the migration again.">
+      <or>
+        <not>
+          <tableExists tableName="users"/>
+        </not>
+        <and>
+          <tableExists tableName="app_error_log"/>
+          <tableExists tableName="feedback"/>
+          <tableExists tableName="feedback_usage"/>
+          <columnExists tableName="msr" columnName="three_way_meeting_flag"/>
+        </and>
+      </or>
+    </preConditions>
+    <comment>Existing databases must have every change up to the Mid November 2026 release.</comment>
+    <sql>SELECT 1</sql>
+  </changeSet>
+
+  <!-- Every table as of that release: created only on an empty database; existing databases mark it as applied. -->
+  <changeSet id="0001-baseline" author="akovi.wilson">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <tableExists tableName="users"/>
+      </not>
+    </preConditions>
+    <comment>Tables as of the Mid November 2026 release (empty databases only).</comment>
+    <sqlFile path="baseline/0001-schema.sql" relativeToChangelogFile="true" splitStatements="true" stripComments="true"/>
+  </changeSet>
+
+  <!-- Fresh installation only: lookup data, then the first System Admin. On a database that already has them, both are
+       recorded as applied without running. -->
+  <changeSet id="0001a-reference-data" author="akovi.wilson">
+    <preConditions onFail="MARK_RAN">
+      <sqlCheck expectedResult="0">SELECT COUNT(*) FROM graduate_status</sqlCheck>
+    </preConditions>
+    <comment>Lookup tables (statuses, roles and permissions, picklists, terms, programs, program years, help) for a fresh installation.</comment>
+    <sqlFile path="baseline/0002-reference-data.sql" relativeToChangelogFile="true" splitStatements="true" stripComments="true"/>
+  </changeSet>
+
+  <changeSet id="0001b-first-admin" author="akovi.wilson">
+    <preConditions onFail="MARK_RAN">
+      <sqlCheck expectedResult="0">SELECT COUNT(*) FROM users</sqlCheck>
+    </preConditions>
+    <comment>First System Admin of a fresh installation: user admin, temporary password Change-me-now-1! (BCrypt, empty salt).
+      Sign in, set up the authenticator, change the password at once (My Personal Data > Update Password), then create the
+      real accounts and give this one a real person's details or turn its login off.</comment>
+    <sql splitStatements="false">
+INSERT INTO users (user_name, password, salt, first_name, last_name, email, active_login_flag, default_role_type,
+                   new_app_activated, created_at, updated_at)
+VALUES ('admin', '$2a$10$fazzII5psHQ610khShRksO7TAVWY.IhvdGNwOe4NZUEQCfMx9AI2S', '', 'System', 'Admin',
+        'change-me@example.org', 1, 'STAFF', 1, NOW(), NOW())
+    </sql>
+    <sql splitStatements="false">
+INSERT INTO staff (users_id, staff_type, servicing_sites, active_status, role_disabled_flag, created_at, updated_at)
+SELECT u.id, JSON_ARRAY(r.id), JSON_ARRAY(), 1, 0, NOW(), NOW()
+FROM users u JOIN atomic_user_role r ON r.code = 'SA'
+WHERE u.user_name = 'admin'
+    </sql>
+  </changeSet>
+
+  <!-- Every change after the baseline, in order. New changeSets go at the end of that file. -->
+  <include file="changes/db.changelog-changes.xml" relativeToChangelogFile="true"/>
+
+  <!-- Functions and views last: they read the tables above. Re-applied whenever views.sql changes. -->
+  <include file="views.sql" relativeToChangelogFile="true"/>
+
+</databaseChangeLog>

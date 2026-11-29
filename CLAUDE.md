@@ -19,7 +19,7 @@ Data-access JAR (`org.publicallies:leadership-journal-db-orm:3.0.0`; Spring Boot
 
 The classes were originally produced by a "Spring Data Jdbc code generator", but in practice columns are now added **by hand**. Follow the pattern of commit `86c6662` (`users.password_lockout_stage`).
 
-1. Write the SQL and append it with a date banner to `src/test/resources/sqlchanges.sql` here, the one schema change log. Apply it to each environment manually. Don't also add a file to the web app's `docs/sql/`; the files there are older changes kept for history.
+1. Write the SQL as a new Liquibase changeset: a `changeSet` at the end of `src/main/resources/db/changelog/changes/db.changelog-changes.xml` (next number; a `MARK_RAN` precondition when some databases may already have it). Views and functions are edited in `db/changelog/views.sql` (re-applied when it changes; keep each view after the views it reads). Never edit a changeset that has run. The web app applies them with `--lj.db.migrate=info|preview|run` (its `docs/database-migration.md`). `src/test/resources/sqlchanges.sql` is history up to 11/28/26; nothing new goes there.
 2. In `model/Xxx.java`: add the field with `@Column("...")` (plus `@Temporal(TemporalType.TIMESTAMP)` for datetimes, `@Lob`/`@Size` for text) and a getter/setter, in column order.
 3. In `repository/db/XxxDB.java`, update **all four** places together: the `COLUMNS` enum entry; both row mappers (`rs.getX(...)` followed by `if (rs.wasNull()) obj.setX(null);`); and the `RowUnmapper` `mapping.put(...)`. Missing one means silently dropped reads or writes on the hand-written SQL path.
 4. A new table needs an entity, a repository and a DB class following an existing trio.

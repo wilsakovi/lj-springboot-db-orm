@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Schema changes after the baseline (Mid November 2026 release). Add each new change as a changeSet at the END of
+  this file, with the next number as its id (0004-..., 0005-...), author akovi.wilson, and a <comment> saying why. Rules:
+    - Never edit or reorder a changeSet that has run on any database: Liquibase refuses to continue (checksum).
+      Fix forward with a new changeSet.
+    - If some databases may already have the change (applied by hand), add a precondition with onFail="MARK_RAN"
+      (e.g. <not><tableExists .../></not>, <not><columnExists .../></not>) so they record it instead of failing.
+    - Views and functions are not here: edit ../views.sql (re-applied whenever it changes).
+    - Plain SQL is fine: <sql splitStatements="false">...</sql>; Liquibase tags (addColumn, createIndex, update...)
+      also work.
+  Example:
+    <changeSet id="0004-msr-new-flag" author="akovi.wilson">
+      <preConditions onFail="MARK_RAN">
+        <not><columnExists tableName="msr" columnName="new_flag"/></not>
+      </preConditions>
+      <comment>Why the column is needed.</comment>
+      <sql>ALTER TABLE msr ADD COLUMN new_flag TINYINT NULL DEFAULT NULL</sql>
+    </changeSet>
+-->
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+
+  <changeSet id="0002-hst-msr" author="akovi.wilson">
+    <preConditions onFail="MARK_RAN">
+      <not>
+        <tableExists tableName="hst_msr"/>
+      </not>
+    </preConditions>
+    <comment>MSR history as rows (was the msr.history JSON column). Databases where it was created by hand record it as applied.
+      comment = the Supervisor or Staff approval/denial comment of that action; legacy_flag = 1 when copied from msr.history
+      by the one-time migration (GET /processFix); users_id is NULL on migrated rows (old_full_name keeps the name).</comment>
+    <sql splitStatements="false">
+CREATE TABLE hst_msr (
+  id INT NOT NULL AUTO_INCREMENT,
+  msr_id INT NOT NULL,
+  system_flag INT NOT NULL DEFAULT 0,
+  users_id INT NULL DEFAULT NULL,
+  action_description TEXT NULL,
+  comment TEXT NULL,
+  legacy_flag TINYINT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL,
+  old_full_name VARCHAR(100) NULL DEFAULT NULL,
+  PRIMARY KEY (id),
+  KEY idx_hst_msr_msr (msr_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    </sql>
+  </changeSet>
+
+  <changeSet id="0003-new-look-rollout" author="akovi.wilson">
+    <comment>Roll-out of the new look: every existing user starts on it (users.new_app_activated = 1; 0 = the old look,
+      chosen from the footer). Runs once per database.</comment>
+    <update tableName="users">
+      <column name="new_app_activated" valueNumeric="1"/>
+      <column name="new_app_activated_date" valueComputed="NOW()"/>
+    </update>
+  </changeSet>
+
+  <!-- Add new changeSets below this line, in order. -->
+
+</databaseChangeLog>

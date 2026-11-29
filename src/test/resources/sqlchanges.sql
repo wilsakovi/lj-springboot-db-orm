@@ -978,3 +978,61 @@ ADD COLUMN `three_way_meeting_flag` TINYINT NULL DEFAULT NULL AFTER `pm_member_s
 INSERT INTO `stp_cap_increase_exp` (`code`, `name`, `old_cap_flag`, `active_flag`) VALUES ('OC', 'Improved outreach or community engagement', 1, 1);
 INSERT INTO `stp_cap_increase_exp` (`code`, `name`, `old_cap_flag`, `active_flag`) VALUES ('SY', 'Improved systems, processes, or operations', 1, 1);
 INSERT INTO `stp_cap_increase_exp` (`code`, `name`, `old_cap_flag`, `active_flag`) VALUES ('DM', 'Improved data collection and / or management, evaluation, or reporting', 1, 1);
+
+
+====================================== 11/27/26 (MSR history table) ====================================
+-- MSR history moves from the msr.history JSON column to rows, like hst_pay_period for Time Logs.
+-- comment: the Supervisor or Staff approval/denial comment of that action.
+-- legacy_flag = 1: copied from msr.history (or from the msr approval comments) by the one-time migration
+-- (GET /processFix, System Admin). msr.history is left as it was, as a backup; the app no longer writes it.
+-- users_id is NULL on migrated rows: the JSON stored names, not user ids; old_full_name keeps the name.
+CREATE TABLE hst_msr (
+  id INT NOT NULL AUTO_INCREMENT,
+  msr_id INT NOT NULL,
+  system_flag INT NOT NULL DEFAULT 0,
+  users_id INT NULL DEFAULT NULL,
+  action_description TEXT NULL,
+  comment TEXT NULL,
+  legacy_flag TINYINT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL,
+  old_full_name VARCHAR(100) NULL DEFAULT NULL,
+  PRIMARY KEY (id),
+  KEY idx_hst_msr_msr (msr_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+
+====================================== 11/28/26 (New / old look switch) ====================================
+-- users.new_app_activated now holds each user's choice of look (footer switch): 1 new, 0 old, NULL new.
+-- It used to mean "new app access" (no longer used). Run once at roll-out: everyone starts on the new look.
+-- Users created later have NULL, which also means the new look.
+UPDATE users SET new_app_activated = 1, new_app_activated_date = NOW();
+
+
+====================================== 11/28/26 (Views: vw_ally after the ally renames, GROUP BY fix) ====================================
+-- Applied by Liquibase: views.sql moved to src/main/resources/db/changelog/views.sql (changesets akovi.wilson:functions and
+-- akovi.wilson:views, runOnChange). Nothing to run by hand.
+-- Why:
+--   * vw_ally was created before ally.initialSiteId / initialTermId / alumni_sfId were renamed (see above), so it and
+--     Query Builder's vw_qb (built on it) fail with "references invalid table(s) or column(s)".
+--   * vw_ap_pos_jassess grouped by ally profile + supervisor without summing the increase, so it fails under
+--     ONLY_FULL_GROUP_BY (and without it returned one arbitrary row per group). It now sums, like vw_ally_profile_jassess.
+--     The "increased" values of vw_ap_pos_jassess / vw_pos_jassess (Query Builder vapj_increased / vpj_increased) change
+--     from one row's value to the real total.
+-- The vw_ap_pos_jassess part alone:
+create or replace view vw_ap_pos_jassess
+ as
+ select j.ally_profile_id, j.partner_supervisor_id, sum(ja.post_assess_rank - ja.pre_assess_rank) as increased
+ from job_assessment ja
+ join job j on (j.id = ja.job_id)
+ join job_ey_assessment jea on (jea.job_id = ja.job_id)
+ join msr on (msr.id = jea.msr_id and msr.pos_approval_status_code = 'AP')
+ where ja.pre_assess_rank is not null and ja.post_assess_rank is not null
+ group by j.ally_profile_id, j.partner_supervisor_id;
+
+
+====================================== 11/28/26 (Liquibase from here on) ====================================
+-- This file is history. Schema changes are now Liquibase changesets in src/main/resources/db/changelog
+-- (db.changelog-master.xml), applied with the application's migrate-only mode:
+--   java -jar leadership-journal2.jar --spring.config.additional-location=... --lj.db.migrate=info|preview|run
+-- The 11/27/26 and 11/28/26 entries above are changesets 0002-hst-msr, 0003-new-look-rollout and views.sql;
+-- databases where they were applied by hand mark them as applied (hst_msr) or re-apply them safely.
